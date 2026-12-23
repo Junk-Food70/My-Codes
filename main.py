@@ -1,50 +1,64 @@
 from groq import generate_response
 
-def run_activity():
-    print("ZERO-SHOT, ONE-SHOT, FEW-SHOT LEARNING ACTIVITY")
+import re
+import streamlit as st
+
+def looks_incomplete(text: str) -> bool:
+    if not text or len(text.strip()) < 10:
+        return True
+    t = text.strip()
     
-    category = input("Enter the category (e.g., 'animals', 'fruits', 'countries'): ").strip()
-    item = input(f"Enter a specific {category} to classify: ").strip()
+    if t.endswith(("*", ":", "-", "—", "–", "(", "[", "{")):
+        return True
     
-    if not category or not item:
-        print("Please fill in both fields to run the activity.")
-        return
+    if re.search(r"\d+\.\s*\*\*$", t):
+        return True
     
-    zero_shot_prompt = f"Is {item} a {category}? Answer with 'Yes' or 'No'."
-    print("\n---- ZERO-SHOT LEARNING ----")
-    print(f"Response: {generate_response(zero_shot_prompt, temperature=0.3, max_tokens=1024)}")
+    if not re.search(r"[.!?]\s*$", t) and not re.search(r"\n$", t):
+        return True
+    return False
+
+def complete_answer(question: str, max_rounds: int = 2) -> str:
+    base_prompt = (
+        "Answer clearly in numbered points."
+        "Do not cut sentences. Finish each point fully.\n\n"
+        f"Question: {question}"
+    )
     
-    one_shot = f""""Example: 
-    Category: fruit
-    Item: apple 
-    Answer: Yes, apple is a fruit.
+    ans = generate_response(base_prompt, temperature = 0.3, max_tokens = 1024)
     
-    Now, you try:
-    Category: {category} 
-    Item: {item}
-    Answer: """
-    print("\n---- ONE-SHOT LEARNING ----")
-    print(f"Response: {generate_response(one_shot, temperature=0.3, max_tokens=1024)}")
+    rounds = 0 
+    while rounds < max_rounds and looks_incomplete(ans):
+        cont_prompt = (
+            "Continue EXACTLY from where you stooped."
+            "DO NOT repeat earlier text."
+            "Finish the incomplete point and complete the answer.\n\n"
+            f"Question: {question}\n\n"
+            f"Answer so far: \n{ans}\n\Continue:"
+        )
+        
+        more = generate_response(cont_prompt, temperature = 0.3, max_tokens = 1024)
+        
+        if not more or more.strip() in ans:
+            break
+        ans = (ans.strip() + "\n" + more.lstrip()).strip()
+        rounds += 1
+        
+    return ans
+
+def main():
+    st.title("AI Teaching Assistant")
+    st.write("Welcome to the AI Teaching Assistant! Ask any question, and the AI will provide a clear, numbered answer. If the answer seems incomplete, it will continue until it's fully answered.")
     
-    #Creative Prompt
-    creative_prompt = f"""Write a one-sentence story about the given word.
-    
-    Example 1: Word: moon 
-    Story: The moon lit up the night sky as a little astronaut began an exciting adventure.
-    
-    Word: {item}
-    Story: """
-    print("\n---- CREATIVE FEW-SHOT -EXAMPLE---")
-    print(f"Response: {generate_response(creative_prompt, temperature=0.7, max_tokens=1024)}")
-    
-    
-    # Reflection questions
-    print("\n---- REFLECTION QUESTIONS ----")
-    print("1. How did the responses differ between zero-shot, one-shot, and few-shot?")
-    print("2. Which approach do you think is more effective for this task and why?")
-    print("3. How did the examples influence the model's output?")
-    
-    
-    
+    user_input = st.text_input("Enter your question:")
+    if user_input:
+        st.write(f"**Your question:** {user_input}")
+        response = complete_answer(user_input)
+        st.write("**AI's answer:**")
+        st.markdown(response)
+    else: 
+        st.info("Please enter a question to get started.")
+
+
 if __name__ == "__main__":
-    run_activity()
+    main()
